@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- ENUMS ----------
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum MovementType {
+  IN
+  OUT
+}
+
+enum PurchaseOrderStatus {
+  PENDING
+  RECEIVED
+  CANCELLED
+}
+
+// ---------- CORE MODELS ----------
+
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  password      String
+  role          Role           @default(STAFF)
+  isActive      Boolean        @default(true)
+  avatarUrl     String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  stockMovements StockMovement[]
+  sales          Sale[]
+  purchaseOrders PurchaseOrder[]
+  activityLogs   ActivityLog[]
+
+  @@map("users")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  products    Product[]
+
+  @@map("categories")
+}
+
+model Supplier {
+  id            String    @id @default(cuid())
+  name          String
+  contactPerson String?
+  email         String?
+  phone         String?
+  address       String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  products        Product[]        @relation("SupplierProducts")
+  stockMovements  StockMovement[]
+  purchaseOrders  PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+model Product {
+  id            String    @id @default(cuid())
+  name          String
+  sku           String?   @unique
+  description   String?
+  imageUrl      String?
+
+  unitCost      Decimal   @default(0) @db.Decimal(10, 2)
+  unitPrice     Decimal   @default(0) @db.Decimal(10, 2)
+
+  quantity      Int       @default(0)   // cached current stock level
+  reorderLevel  Int       @default(10)  // triggers low-stock alert
+
+  isFavorite    Boolean   @default(false)
+  isActive      Boolean   @default(true)
+
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id])
+
+  supplierId    String?
+  supplier      Supplier? @relation("SupplierProducts", fields: [supplierId], references: [id])
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  stockMovements     StockMovement[]
+  sales              Sale[]
+  purchaseOrderItems PurchaseOrderItem[]
+
+  @@index([name])
+  @@map("products")
+}
+
+// Unified ledger for both Stock In and Stock Out
+model StockMovement {
+  id          String       @id @default(cuid())
+  type        MovementType
+
+  productId   String
+  product     Product      @relation(fields: [productId], references: [id])
+
+  quantity    Int
+  unitCost    Decimal?     @db.Decimal(10, 2) // relevant for IN
+  unitPrice   Decimal?     @db.Decimal(10, 2) // relevant for OUT (non-sale)
+
+  supplierId  String?
+  supplier    Supplier?    @relation(fields: [supplierId], references: [id])
+
+  reference   String?      // e.g. PO number, sale ID, adjustment note
+  note        String?
+
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+
+  createdAt   DateTime     @default(now())
+
+  @@index([productId])
+  @@index([createdAt])
+  @@map("stock_movements")
+}
+
+model Sale {
+  id          String    @id @default(cuid())
+
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+
+  quantity    Int
+  price       Decimal   @db.Decimal(10, 2)
+  total       Decimal   @db.Decimal(10, 2)
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+
+  createdAt   DateTime  @default(now())
+
+  @@index([productId])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model PurchaseOrder {
+  id          String              @id @default(cuid())
+  poNumber    String              @unique
+  status      PurchaseOrderStatus @default(PENDING)
+
+  supplierId  String
+  supplier    Supplier            @relation(fields: [supplierId], references: [id])
+
+  userId      String
+  user        User                @relation(fields: [userId], references: [id])
+
+  notes       String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  receivedAt  DateTime?
+
+  items       PurchaseOrderItem[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+
+  quantity        Int
+  unitCost        Decimal       @db.Decimal(10, 2)
+
+  @@map("purchase_order_items")
+}
+
+model ActivityLog {
+  id          String    @id @default(cuid())
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+
+  action      String    // CREATE, UPDATE, DELETE
+  entityType  String    // "Product", "Sale", "StockMovement", etc.
+  entityId    String
+  details     String?   // human-readable summary, e.g. "Stock In: 50x Gaming Mouse"
+
+  createdAt   DateTime  @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}

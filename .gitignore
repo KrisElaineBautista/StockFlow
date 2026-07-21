@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Environment variables (contains secrets - never commit this)
+.env
+.env.local
+
+# Build output
+dist/
+build/
+
+# Uploaded files (product images, profile photos - runtime data, not source code)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editor/OS files
+.DS_Store
+.vscode/
+.idea/

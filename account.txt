@@ -1,0 +1,3 @@
+ Admin account created!
+   Email: admin@stockflow.com
+   Password: admin123
